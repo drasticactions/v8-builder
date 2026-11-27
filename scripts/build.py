@@ -15,7 +15,7 @@ V8 = ROOT / "v8src" / "v8"
 OUT = ROOT / "out"
 RELEASE = ROOT / "release"
 
-ARCHES = {"linux": {"x64", "arm64"}, "macos": {"x64", "arm64"}, "windows": {"x64", "arm64"}}
+ARCHES = {"linux": {"x64", "arm64"}, "macos": {"arm64"}, "windows": {"x64", "arm64"}}
 RIDS = {"linux": "linux", "macos": "osx", "windows": "win"}
 CUSTOM_LIBCXX = {"linux", "windows"}
 
