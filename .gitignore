@@ -485,3 +485,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+/depot_tools/
+/v8src/
+/out/
+/release/

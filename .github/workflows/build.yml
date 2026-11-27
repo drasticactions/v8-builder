@@ -1,0 +1,170 @@
+name: Build V8
+
+on:
+  workflow_dispatch:
+    inputs:
+      v8:
+        description: "V8 version: a milestone (15.6 builds its newest tag), a full version (15.6.75.27) or a commit SHA"
+        required: true
+        default: "15.6"
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve ${{ inputs.v8 }}
+        id: version
+        env:
+          REF: ${{ inputs.v8 }}
+        run: python3 scripts/fetch-v8.py --ref "$REF" --resolve-only --github-output
+
+      - name: Check that the release does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Release $TAG already exists"
+            exit 1
+          fi
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch V8
+        run: python3 scripts/fetch-v8.py --ref "${{ needs.resolve.outputs.sha }}" --os linux
+
+      - name: Build
+        run: >
+          python3 scripts/build.py linux ${{ matrix.arch }}
+          --tag "${{ needs.resolve.outputs.tag }}" --sha "${{ needs.resolve.outputs.sha }}"
+          --version "${{ needs.resolve.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v8-linux-${{ matrix.arch }}
+          path: release/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: resolve
+    runs-on: macos-15
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch V8
+        run: python scripts/fetch-v8.py --ref "${{ needs.resolve.outputs.sha }}" --os macos
+
+      - name: Build
+        run: >
+          python scripts/build.py macos ${{ matrix.arch }}
+          --tag "${{ needs.resolve.outputs.tag }}" --sha "${{ needs.resolve.outputs.sha }}"
+          --version "${{ needs.resolve.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v8-macos-${{ matrix.arch }}
+          path: release/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: resolve
+    runs-on: windows-2025
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch V8
+        run: python scripts/fetch-v8.py --ref "${{ needs.resolve.outputs.sha }}" --os windows
+
+      - name: Build
+        run: >
+          python scripts/build.py windows ${{ matrix.arch }}
+          --tag "${{ needs.resolve.outputs.tag }}" --sha "${{ needs.resolve.outputs.sha }}"
+          --version "${{ needs.resolve.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v8-windows-${{ matrix.arch }}
+          path: release/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Release
+    needs: [resolve, linux, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "v8-*"
+          path: release
+          merge-multiple: true
+
+      - name: Checksums and manifest
+        env:
+          REF: ${{ inputs.v8 }}
+        run: >
+          python3 scripts/make-release.py release
+          --tag "${{ needs.resolve.outputs.tag }}"
+          --version "${{ needs.resolve.outputs.version }}"
+          --sha "${{ needs.resolve.outputs.sha }}"
+          --ref "$REF"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: >
+          gh release create "$TAG" release/*.tar.gz release/SHA256SUMS release/manifest.json
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "V8 $TAG" --notes-file release/release-notes.md
