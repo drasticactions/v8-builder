@@ -118,8 +118,7 @@ def build(os_name, arch, out):
 
 
 def libcxx_defines(out):
-    text = run([sys.executable, DEPOT_TOOLS / "gn.py", "desc", out, "//:v8_libbase", "defines"], cwd=V8, capture=True)
-    return sorted({line.strip() for line in text.splitlines() if LIBCXX_DEFINE.match(line.strip())})
+    return sorted({d for d in gn_list(out, "//:v8_libbase", "defines") if LIBCXX_DEFINE.match(d)})
 
 
 def archive_libcxx(os_name, out, lib_dir):
@@ -134,6 +133,37 @@ def archive_libcxx(os_name, out, lib_dir):
     else:
         target = lib_dir / "libc++.a"
         run([tools / "llvm-ar", "rcs", target, *objects])
+
+
+def gn_list(out, label, what):
+    text = run([sys.executable, DEPOT_TOOLS / "gn.py", "desc", out, label, what], cwd=V8, capture=True)
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def copy_headers(source, dest, keep=lambda path: True):
+    dest.mkdir(parents=True, exist_ok=True)
+    headers = [h for h in sorted(source.glob("*.h")) if keep(h)]
+    if not headers:
+        sys.exit(f"No headers in {source}")
+    for header in headers:
+        if (dest / header.name).exists():
+            sys.exit(f"{dest / header.name} already exists")
+        shutil.copy2(header, dest / header.name)
+
+
+def copy_extra_headers(out, include):
+    copy_headers(out / "gen" / "include" / "inspector", include / "inspector")
+    copy_headers(V8 / "third_party" / "inspector_protocol" / "crdtp", include / "crdtp",
+                 lambda path: "test" not in path.stem)
+    icu = V8 / "third_party" / "icu" / "source"
+    for part in ("common", "i18n"):
+        copy_headers(icu / part / "unicode", include / "unicode")
+    version = re.search(r'#define\s+U_ICU_VERSION\s+"([^"]+)"', (icu / "common" / "unicode" / "uvernum.h").read_text())
+    return {
+        "version": version.group(1),
+        "defines": gn_list(out, "//third_party/icu:icu_config", "defines"),
+        "build_defines": gn_list(out, "//third_party/icu:icu_code", "defines"),
+    }
 
 
 def copy_licenses(out, dest, custom_libcxx):
@@ -165,9 +195,10 @@ def package(os_name, arch, tag, sha, version, args, out):
     shutil.copy2(monolith, lib_dir / monolith.name)
     shutil.copytree(V8 / "include", stage / "include")
     shutil.copy2(out / "gen" / "include" / "v8-gn.h", stage / "include" / "v8-gn.h")
+    icu = copy_extra_headers(out, stage / "include")
     shutil.copy2(out / "args.gn", stage / "args.gn")
     info = {"version": version, "sha": sha, "tag": tag, "rid": rid, "os": os_name, "arch": arch,
-            "libraries": [monolith.name], "defines": ["V8_GN_HEADER"], "args": args}
+            "libraries": [monolith.name], "defines": ["V8_GN_HEADER"], "icu": icu, "args": args}
     if args["use_custom_libcxx"]:
         archive_libcxx(os_name, out, lib_dir)
         shutil.copytree(V8 / "third_party" / "libc++" / "src" / "include", stage / "libcxx" / "include")
