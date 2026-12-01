@@ -14,7 +14,8 @@ DEPOT_TOOLS = ROOT / "depot_tools"
 GCLIENT_ROOT = ROOT / "v8src"
 V8_URL = "https://chromium.googlesource.com/v8/v8.git"
 DEPOT_TOOLS_URL = "https://chromium.googlesource.com/chromium/tools/depot_tools.git"
-TARGET_OS = {"linux": "linux", "macos": "mac", "windows": "win"}
+TARGET_OS = {"linux": "linux", "macos": "mac", "windows": "win", "ios": "ios", "iossimulator": "ios", "tvos": "ios",
+             "tvossimulator": "ios"}
 
 
 def run(args, cwd=None, env=None, capture=False):

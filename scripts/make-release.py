@@ -6,6 +6,8 @@ import pathlib
 import re
 import sys
 
+OSES = "(linux|osx|win|ios|iossimulator|tvos|tvossimulator)"
+
 
 def sha256(path):
     digest = hashlib.sha256()
@@ -30,7 +32,7 @@ def main():
     assets = {}
     sums = []
     for archive in archives:
-        match = re.fullmatch(rf"v8-{re.escape(args.tag)}-((linux|osx|win)-(x64|arm64))\.tar\.gz", archive.name)
+        match = re.fullmatch(rf"v8-{re.escape(args.tag)}-({OSES}-(x64|arm64))\.tar\.gz", archive.name)
         if not match:
             sys.exit(f"Unexpected archive name {archive.name}")
         digest = sha256(archive)

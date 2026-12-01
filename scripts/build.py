@@ -15,9 +15,14 @@ V8 = ROOT / "v8src" / "v8"
 OUT = ROOT / "out"
 RELEASE = ROOT / "release"
 
-ARCHES = {"linux": {"x64", "arm64"}, "macos": {"arm64"}, "windows": {"x64", "arm64"}}
-RIDS = {"linux": "linux", "macos": "osx", "windows": "win"}
+ARCHES = {"linux": {"x64", "arm64"}, "macos": {"arm64"}, "windows": {"x64", "arm64"}, "ios": {"arm64"},
+          "iossimulator": {"arm64"}, "tvos": {"arm64"}, "tvossimulator": {"arm64"}}
+RIDS = {"linux": "linux", "macos": "osx", "windows": "win", "ios": "ios", "iossimulator": "iossimulator",
+        "tvos": "tvos", "tvossimulator": "tvossimulator"}
 CUSTOM_LIBCXX = {"linux", "windows"}
+APPLE_MOBILE = {"ios": ("iphoneos", "device"), "iossimulator": ("iphoneos", "simulator"),
+                "tvos": ("tvos", "device"), "tvossimulator": ("tvos", "simulator")}
+APPLE_MOBILE_DEPLOYMENT_TARGET = "15.0"
 
 COMMON_ARGS = {
     "is_debug": False,
@@ -100,6 +105,13 @@ def args_for(os_name, arch):
     args = dict(COMMON_ARGS, target_cpu=arch, use_custom_libcxx=os_name in CUSTOM_LIBCXX)
     if os_name == "linux":
         args["use_sysroot"] = True
+    if os_name in APPLE_MOBILE:
+        platform, environment = APPLE_MOBILE[os_name]
+        args.update(target_os="ios", target_platform=platform, target_environment=environment,
+                    ios_deployment_target=APPLE_MOBILE_DEPLOYMENT_TARGET, ios_enable_code_signing=False,
+                    v8_jitless=True, v8_enable_lite_mode=False, v8_enable_turbofan=False, v8_enable_maglev=False,
+                    v8_enable_webassembly=False, v8_enable_drumbrake=False, v8_use_metagen_instance_types=False,
+                    use_blink=True)
     return args
 
 

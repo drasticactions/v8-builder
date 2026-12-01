@@ -101,6 +101,38 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  apple-mobile:
+    name: ${{ matrix.os }} arm64
+    needs: resolve
+    runs-on: macos-15
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ios, iossimulator, tvos, tvossimulator]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch V8
+        run: python scripts/fetch-v8.py --ref "${{ needs.resolve.outputs.sha }}" --os ${{ matrix.os }}
+
+      - name: Build
+        run: >
+          python scripts/build.py ${{ matrix.os }} arm64
+          --tag "${{ needs.resolve.outputs.tag }}" --sha "${{ needs.resolve.outputs.sha }}"
+          --version "${{ needs.resolve.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v8-${{ matrix.os }}-arm64
+          path: release/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
   windows:
     name: Windows ${{ matrix.arch }}
     needs: resolve
@@ -138,7 +170,7 @@ jobs:
 
   release:
     name: Release
-    needs: [resolve, linux, macos, windows]
+    needs: [resolve, linux, macos, apple-mobile, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
